@@ -1,5 +1,5 @@
 {
-    "version": "0.3.0",
+    "version": "0.3.1",
     "description": "Tüm yapay zekâ limitlerin tek kadranda: Claude, Codex, Antigravity ve diğerlerinin kotasını yerelde ölçer / Every AI limit on one dial.",
     "homepage": "https://github.com/yigityildiz0/kadran",
     "license": "MIT|Apache-2.0",
@@ -10,16 +10,16 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/yigityildiz0/kadran/releases/download/v0.3.0/Kadran-x64-portable.zip",
-            "hash": "0298a765ffbd36533bfb8c191928bdf925c66784183c5d45b40fb5b13e31f505"
+            "url": "https://github.com/yigityildiz0/kadran/releases/download/v0.3.1/Kadran-x64-portable.zip",
+            "hash": "0666d897eaf660c7c3c28f6dcfe4e7800ed6efaad49c4ba56e85ef5323c7d499"
         },
         "arm64": {
-            "url": "https://github.com/yigityildiz0/kadran/releases/download/v0.3.0/Kadran-arm64-portable.zip",
-            "hash": "08941c00b5a684331316da747314cb8fb9b62e96671ac008e9056d72fba69663"
+            "url": "https://github.com/yigityildiz0/kadran/releases/download/v0.3.1/Kadran-arm64-portable.zip",
+            "hash": "69e1a720815411d3b250878678c23a836263dd78c70d231ffaf0c64ad7e60a8c"
         },
         "32bit": {
-            "url": "https://github.com/yigityildiz0/kadran/releases/download/v0.3.0/Kadran-x86-portable.zip",
-            "hash": "a08c4c31a233d73fd6ffeb2e5518e093f1878038aecc5e129cd02f463d1a338e"
+            "url": "https://github.com/yigityildiz0/kadran/releases/download/v0.3.1/Kadran-x86-portable.zip",
+            "hash": "6013162dcd2934838e7c3c1a895d5f69e332db38a7d94695af93f64bf3ded94c"
         }
     },
     "pre_uninstall": [
