@@ -595,6 +595,22 @@ impl HavuzAnlik {
         }
     }
 
+    /// İkincil havuz mu? Antigravity'nin üçüncü taraf (Claude/GPT) grubu ikincildir: asıl kotası
+    /// Gemini grubudur, o yüzden tepsi simgesi, ipucu, menü ve sıralamada Gemini öne alınır; ikincil
+    /// havuz tükense bile başlığa çıkmaz. Arayüz (`veri.js` `ikincilMi`) aynı kuralı uygular.
+    pub fn ikincil_mi(&self, id: &str) -> bool {
+        if self.platform != "agy" {
+            return false;
+        }
+        let grup = self
+            .kesif
+            .as_ref()
+            .and_then(|k| k.grup.as_deref())
+            .unwrap_or("");
+        let metin = format!("{id} {grup}").to_ascii_lowercase();
+        metin.contains("claude") || metin.contains("gpt")
+    }
+
     /// Okuma yaşını günceller ve eşik aşıldıysa `Bayat` durumuna geçirir.
     pub fn yas_guncelle(&mut self, simdi: UtcZaman, bayat_esigi_sn: u64) {
         if let Some(kaynak) = self.kaynak.as_mut() {

@@ -1,6 +1,24 @@
 # Changelog / Değişiklik günlüğü
 
-Format: newest first. The `## 0.3.0` section is also used as the release notes on GitHub, so it carries both languages. Earlier versions are summarised.
+Format: newest first. The section of the released version is also used as the release notes on GitHub, so it carries both languages. Earlier versions are summarised.
+
+## 0.3.1 (2026-12-06)
+
+### English
+
+**Fixed**
+
+- **Antigravity (Gemini) numbers stopped updating.** A single `agy` timeout (for example while the PC was busy) paused the read for 6 hours, and a first failure is hidden by design, so the numbers just looked stuck. A timeout or failed run is now retried after 15 minutes, a parse failure after 1 hour, and the last failure is recorded in `agy-durum.json` (`son_hata`) for diagnosis.
+- **Refresh works while backing off.** Pressing Refresh now reads again 60 seconds after the last attempt (5 minutes when the circuit breaker is open) instead of being ignored until the wait ended. The per-hour limit on `agy` runs still applies.
+- **Gemini first.** In Antigravity the Gemini group now leads the tray icon, tooltip, menu, popover headline, strip and card order. The exhausted third-party Claude-GPT group is shown after it and only takes the tray icon when nothing else is readable.
+
+### Türkçe
+
+**Düzeltildi**
+
+- **Antigravity (Gemini) sayıları güncellenmiyordu.** Tek bir `agy` zaman aşımı (örneğin bilgisayar meşgulken) okumayı 6 saat durduruyor, ilk hata da tasarım gereği gizlendiği için sayılar donmuş gibi görünüyordu. Zaman aşımı ya da başarısız çalıştırma artık 15 dakika sonra, ayrıştırma hatası 1 saat sonra yeniden denenir; son hata teşhis için `agy-durum.json` içine (`son_hata`) yazılır.
+- **Yenile bekleme sırasında da çalışır.** Yenile'ye basmak artık son denemeden 60 saniye sonra (devre kesici açıksa 5 dakika sonra) yeniden okur; bekleme bitene kadar yok sayılmaz. `agy` çalıştırmalarının saatlik sınırı geçerli kalır.
+- **Önce Gemini.** Antigravity'de Gemini grubu tepsi simgesinde, ipucunda, menüde, açılır penceredeki başlıkta, şeritte ve kart sırasında öne geçer. Tükenmiş üçüncü taraf Claude-GPT grubu onun arkasında gösterilir; tepsi simgesini yalnız başka okunabilir havuz yoksa alır.
 
 ## 0.3.0 (2026-12-02)
 

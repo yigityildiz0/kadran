@@ -53,14 +53,32 @@ fn havuz_en_dar(h: &HavuzAnlik) -> Option<(&str, &PencereOlcum)> {
 /// Kullanım sayacı olmayan (kota) havuzlar arasından tepside gösterilecek adayları seçer: taze havuz
 /// varsa yalnız tazeler, yoksa bayatlar. İkinci değer "yalnız bayat veri var" bayrağıdır.
 fn aday_havuzlar(anlik: &AnlikV2) -> (Vec<&HavuzAnlik>, bool) {
-    let kota = || anlik.havuzlar.values().filter(|h| !h.kullanim_sayaci_mi());
-    let ok: Vec<_> = kota().filter(|h| h.durum == Durum::Ok).collect();
-    if !ok.is_empty() {
-        return (ok, false);
+    let kota = || {
+        anlik
+            .havuzlar
+            .iter()
+            .filter(|(_, h)| !h.kullanim_sayaci_mi())
+    };
+    // İkincil havuz (Antigravity Claude/GPT) yalnız başka aday yoksa tepsiye çıkar.
+    fn tercih<'a>(adaylar: Vec<(&'a String, &'a HavuzAnlik)>) -> Vec<&'a HavuzAnlik> {
+        let asil: Vec<&HavuzAnlik> = adaylar
+            .iter()
+            .filter(|(id, h)| !h.ikincil_mi(id))
+            .map(|(_, h)| *h)
+            .collect();
+        if asil.is_empty() {
+            adaylar.into_iter().map(|(_, h)| h).collect()
+        } else {
+            asil
+        }
     }
-    let bayat: Vec<_> = kota().filter(|h| h.durum == Durum::Bayat).collect();
+    let ok: Vec<_> = kota().filter(|(_, h)| h.durum == Durum::Ok).collect();
+    if !ok.is_empty() {
+        return (tercih(ok), false);
+    }
+    let bayat: Vec<_> = kota().filter(|(_, h)| h.durum == Durum::Bayat).collect();
     let yalniz_bayat = !bayat.is_empty();
-    (bayat, yalniz_bayat)
+    (tercih(bayat), yalniz_bayat)
 }
 
 /// `AnlikV2`'den tepsi verisini çıkarır: en dar havuzu seçer, onun kısa ve uzun pencerelerinden
@@ -353,8 +371,10 @@ pub fn kota_satirlari(
                 bayat: h.durum == Durum::Bayat,
             },
         );
+        // İkincil havuz (Antigravity Claude/GPT) asıl havuzlardan sonra gelir.
+        let sira_anahtari = o.kalan + if h.ikincil_mi(id) { 10.0 } else { 0.0 };
         satirlar.push((
-            o.kalan,
+            sira_anahtari,
             KotaSatiri {
                 kimlik: format!("kota:{id}"),
                 metin,
@@ -418,8 +438,9 @@ pub fn ipucu_metni_olustur(
 
     // En dar havuzu bul: çubuğun hangi havuzu yansıttığını açıkça bildirir.
     let mut en_dar: Option<(&str, &kadran_model::HavuzAnlik, f64)> = None;
+    let mut ikincil_en_dar: Option<(&str, &kadran_model::HavuzAnlik, f64)> = None;
     // Yalnız ölçülmüş kalanı olan kota havuzları: kullanım sayacı ya da kalanı bilinmeyen havuz için
-    // yüzde uydurulmaz.
+    // yüzde uydurulmaz. İkincil havuz (Antigravity Claude/GPT) yalnız başka aday yoksa seçilir.
     for (id, h) in &anlik.havuzlar {
         if h.durum != Durum::Ok || h.kullanim_sayaci_mi() {
             continue;
@@ -427,10 +448,16 @@ pub fn ipucu_metni_olustur(
         let Some(kalan) = h.etkin_kalan else {
             continue;
         };
-        if en_dar.is_none_or(|(_, _, ek)| kalan < ek) {
-            en_dar = Some((id.as_str(), h, kalan));
+        let hedef = if h.ikincil_mi(id) {
+            &mut ikincil_en_dar
+        } else {
+            &mut en_dar
+        };
+        if hedef.is_none_or(|(_, _, ek)| kalan < ek) {
+            *hedef = Some((id.as_str(), h, kalan));
         }
     }
+    let en_dar = en_dar.or(ikincil_en_dar);
 
     let claude_5s_en_dar = en_dar.is_some_and(|(id, h, _)| {
         id == "claude_max" && h.baglayici_pencere.as_deref() == Some("5s")
@@ -983,6 +1010,63 @@ mod tests {
                 && p[0] as i32 - p[2] as i32 > 100),
             "hata ünlemi kırmızı olmalı"
         );
+    }
+
+    /// Yalnız Antigravity havuzları olan anlık: Gemini %50 kalan, Claude/GPT %0 kalan (tükenmiş).
+    fn agy_anlik_gemini_ve_claude_gpt() -> AnlikV2 {
+        let mut anlik = ornek_anlik_cift(0.20, 0.10);
+        let sablon = anlik.havuzlar.remove("claude_max").unwrap();
+        let mut gemini = sablon.clone();
+        gemini.platform = "agy".to_string();
+        gemini.etiket = "Antigravity Gemini".to_string();
+        gemini.pencereler.clear();
+        gemini
+            .pencereler
+            .insert("hafta".to_string(), pencere(0.50, 10_080, None));
+        gemini.hesapla_etkin_durum();
+        let mut claude_gpt = sablon;
+        claude_gpt.platform = "agy".to_string();
+        claude_gpt.etiket = "Antigravity Claude-GPT".to_string();
+        claude_gpt.pencereler.clear();
+        claude_gpt
+            .pencereler
+            .insert("hafta".to_string(), pencere(1.0, 10_080, None));
+        claude_gpt.hesapla_etkin_durum();
+        anlik.havuzlar.insert("agy_gemini".to_string(), gemini);
+        anlik
+            .havuzlar
+            .insert("agy_claude_gpt".to_string(), claude_gpt);
+        anlik
+    }
+
+    #[test]
+    fn antigravity_gemini_tepside_ve_menude_claude_gpt_onunde_degil() {
+        let anlik = agy_anlik_gemini_ve_claude_gpt();
+        assert!(anlik.havuzlar["agy_claude_gpt"].ikincil_mi("agy_claude_gpt"));
+        assert!(!anlik.havuzlar["agy_gemini"].ikincil_mi("agy_gemini"));
+
+        // Tepsi: tükenmiş Claude/GPT yerine Gemini'nin %50'si çizilir.
+        let veri = tepsi_verisi_cikar(Some(&anlik), true, DegerYonu::Kalan);
+        assert_eq!(veri.seritler.len(), 1, "{veri:?}");
+        assert!((veri.seritler[0].oran - 0.50).abs() < 1e-9, "{veri:?}");
+
+        // Menü: Gemini üstte, tükenmiş Claude/GPT altta.
+        let simdi = anlik.zaman;
+        let satirlar = kota_satirlari(Some(&anlik), true, TepsiDili::Tr, DegerYonu::Kalan, simdi);
+        assert_eq!(satirlar.len(), 2, "{satirlar:?}");
+        assert_eq!(satirlar[0].kimlik, "kota:agy_gemini");
+        assert_eq!(satirlar[1].kimlik, "kota:agy_claude_gpt");
+
+        // İpucu: en dar havuz Gemini olarak anılır.
+        let ipucu = ipucu_metni_olustur(Some(&anlik), true, TepsiDili::Tr, DegerYonu::Kalan);
+        assert!(ipucu.contains("Gemini"), "{ipucu}");
+
+        // Yalnız Claude/GPT kaldıysa yine gösterilir (boş tepsi olmaz).
+        let mut tek = anlik.clone();
+        tek.havuzlar.remove("agy_gemini");
+        let veri = tepsi_verisi_cikar(Some(&tek), true, DegerYonu::Kalan);
+        assert_eq!(veri.seritler.len(), 1, "{veri:?}");
+        assert!(veri.seritler[0].oran.abs() < 1e-9);
     }
 
     #[test]

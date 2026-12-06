@@ -59,6 +59,15 @@ export function seviyeBul(p, platform, ayar) {
 
 const AGIRLIK = { rahat: 0, dikkat: 1, risk: 2 };
 
+// İkincil havuz: Antigravity'nin üçüncü taraf (Claude/GPT) grubu. Antigravity'nin asıl kotası Gemini
+// grubudur; ikincil havuz tükense bile başlıkta, tepside ve sıralamada Gemini önde durur.
+// (Rust tarafı kadran_model::ikincil_havuz_mu ile aynı kural.)
+export function ikincilMi(id, platform, h) {
+  if (platform !== "agy") return false;
+  const grup = String((h && h.kesif && h.kesif.grup) || "");
+  return /claude|gpt/i.test(String(id) + " " + grup);
+}
+
 export function havuzlariCoz(anlik, ayar, servisCalisiyor = true) {
   const simdiMs = simdi();
   const liste = [];
@@ -87,7 +96,7 @@ export function havuzlariCoz(anlik, ayar, servisCalisiyor = true) {
     const aktifler = pp.filter((p) => p.aktif && !p.alt);
     const enDar = aktifler.length ? aktifler.reduce((a, b) => (b.kalan < a.kalan ? b : a)) : null;
     liste.push({
-      id, platform, ad: havuzAdi(h, platform), pencereler: pp, durum, bayat, hataGoster,
+      id, platform, ad: havuzAdi(h, platform), ikincil: ikincilMi(id, platform, h), pencereler: pp, durum, bayat, hataGoster,
       hataTur: h.hata && h.hata.tur, okuma, gorulmuyor: h.kesif && h.kesif.yasam === "gorulmuyor",
       plan: plan && (plan.gorunen || plan.kod) ? {
         ad: plan.gorunen || plan.kod,
@@ -103,9 +112,10 @@ export function havuzlariCoz(anlik, ayar, servisCalisiyor = true) {
   return liste;
 }
 
-// En dar limit öne: kalan oranı artan; kotasız/bağlı olmayanlar sona.
+// En dar limit öne: kalan oranı artan; ikincil havuzlar asıl havuzlardan sonra; kotasız/bağlı
+// olmayanlar sona.
 export function sirala(liste) {
-  const puan = (h) => (h.durum === "baglanmadi" ? 3 : h.gorulmuyor ? 2.5 : !h.enDar ? 2 : h.enDar.kalan);
+  const puan = (h) => (h.durum === "baglanmadi" ? 3 : h.gorulmuyor ? 2.5 : !h.enDar ? 2 : h.ikincil ? 1 + h.enDar.kalan * 0.9 : h.enDar.kalan);
   return [...liste].sort((a, b) => puan(a) - puan(b) || SIRA.indexOf(a.platform) - SIRA.indexOf(b.platform));
 }
 
@@ -115,10 +125,17 @@ export function platformlar(liste) {
     if (h.durum === "baglanmadi") continue;
     const p = m.get(h.platform) || { platform: h.platform, havuzlar: [], enDar: null, seviye: "rahat", bayat: true };
     p.havuzlar.push(h);
-    if (h.enDar && !h.gorulmuyor && (!p.enDar || h.enDar.kalan < p.enDar.kalan)) { p.enDar = h.enDar; p.seviye = h.enDar.seviye; }
+    // Platform başlığı asıl havuzların en darıdır; yalnız ikincil havuz varsa o kullanılır.
+    if (h.enDar && !h.gorulmuyor) {
+      const asil = !h.ikincil;
+      const mevcutAsil = p.enDar && !p.enDarIkincil;
+      const daha = !p.enDar || (asil && !mevcutAsil) || (asil === mevcutAsil && h.enDar.kalan < p.enDar.kalan);
+      if (daha && (asil || !mevcutAsil)) { p.enDar = h.enDar; p.seviye = h.enDar.seviye; p.enDarIkincil = !asil; }
+    }
     if (!h.bayat) p.bayat = false;
     m.set(h.platform, p);
   }
+  for (const p of m.values()) p.havuzlar.sort((a, b) => Number(!!a.ikincil) - Number(!!b.ikincil));
   return [...m.values()].sort((a, b) => {
     const ia = SIRA.indexOf(a.platform), ib = SIRA.indexOf(b.platform);
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);

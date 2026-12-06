@@ -24,7 +24,9 @@ export function bosDurum() {
 }
 
 export function enDarSatiri(liste, g) {
-  const aday = liste.filter((h) => h.enDar && !h.gorulmuyor).sort((a, b) => a.enDar.kalan - b.enDar.kalan)[0];
+  const hepsi = liste.filter((h) => h.enDar && !h.gorulmuyor);
+  const asil = hepsi.filter((h) => !h.ikincil);
+  const aday = (asil.length ? asil : hepsi).sort((a, b) => a.enDar.kalan - b.enDar.kalan)[0];
   if (!aday) return "";
   return `<p class="en-dar sev-${aday.enDar.seviye}">${k(t("enDar", { ad: platformAdi(aday.platform), p: pencereAdi(aday.enDar), d: degerMetni(aday.enDar, g) }))}</p>`;
 }

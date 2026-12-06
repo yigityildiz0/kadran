@@ -34,6 +34,7 @@ Not in the table? Paste this: *"Read https://github.com/yigityildiz0/kadran/blob
 | 14 | Numbers look old ("last read 39 min ago") | The PC was asleep, a platform answered with an error, or the service is stopped | "Kadran shows old numbers. Run kadran.exe durum --json, tell me for each pool the last read time and any error type, and tell me whether the service is running. If it is stopped, start it with kadran.exe kur --baslat." |
 | 15 | Port conflict or "service cannot start" in the log | Another program uses port 43117 | "Kadran's service will not start. Check whether something else listens on 127.0.0.1:43117 (Get-NetTCPConnection -LocalPort 43117) and tell me which program. Kadran normally picks a free port by itself and writes it to %LOCALAPPDATA%\Kadran\baglanti.json; show me whether that file exists." |
 | 16 | No notifications | Notifications are off in Kadran or in Windows, or it is quiet hours | "Kadran shows no notifications. Tell me where to check that Kadran is allowed in Windows Settings > System > Notifications, and remind me that Kadran has quiet hours in its Settings > Notifications. Do not change my Windows settings." |
+| 17 | Antigravity (Gemini) numbers do not update, or Antigravity Claude-GPT shows first | Versions before 0.3.1 paused the Antigravity read for 6 hours after a single timeout, and ranked the exhausted Claude-GPT group first | "Kadran's Antigravity Gemini numbers are old. Run kadran.exe --version. If it is lower than 0.3.1, update by following https://github.com/yigityildiz0/kadran/blob/main/AGENT-INSTALL.md. Then open Kadran, press Refresh, and tell me what the Antigravity cards say. Show me agy-durum.json from %LOCALAPPDATA%\Kadran. Do not change any agy settings." |
 
 ## Do-it-yourself steps for each case
 
@@ -134,6 +135,10 @@ Then run `kadran durdur` and `kadran kur --baslat`.
 ### 16. No notifications
 
 Notifications are tied to the Start menu shortcut named Kadran; `kadran kur` recreates it if it was deleted. Check **Windows Settings > System > Notifications > Kadran**, Focus assist or Do not disturb, and Kadran's own **Settings > Notifications** (switch, thresholds, quiet hours: alerts held back during quiet hours arrive when they end).
+
+### 17. Antigravity (Gemini) numbers do not update
+
+Before 0.3.1, one `agy` timeout (for example while the PC was busy compiling) paused the read for **6 hours**, and the exhausted Claude-GPT group could take the tray icon and the headline. 0.3.1 retries after 15 minutes, **Refresh** works even while Kadran is backing off (60 seconds after the last attempt), and Antigravity's **Gemini** group always comes first; Claude-GPT is shown after it. To see why the last read failed, open `%LOCALAPPDATA%\Kadrangy-durum.json`: `son_hata.tur` is `zaman_asimi` (timed out), `cikis_hatasi` (agy exited with an error) or `sema_hatasi` (output format changed).
 
 ## Still stuck?
 

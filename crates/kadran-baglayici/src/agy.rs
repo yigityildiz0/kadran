@@ -29,10 +29,14 @@ pub const AGY_MODEL_TURU_ASKI_SN: i64 = 24 * 3600;
 /// Model turu hata türü (anlık `hata.tur`).
 pub const AGY_MODEL_TURU_HATA: &str = "usage_model_turu";
 const AGY_MODEL_TURU_NOTU: &str = "agy /usage model isteğine dönüştü; okuma 24 saat durduruldu";
-/// Çıktı ayrıştırılamadığında ya da süreç dış zaman aşımına uğradığında bir sonraki denemeye
-/// kadar beklenen süre: her deneme olası bir model turudur, hızlı geri çekilme yerine uzun bekle.
-const AGY_SEMA_HATASI_BEKLEME_SN: u64 = 6 * 3600;
-const AGY_CIKIS_HATASI_BEKLEME_SN: u64 = 3600;
+/// Çıktı ayrıştırılamadığında bir sonraki denemeye kadar beklenen süre: her deneme olası bir model
+/// turudur, hızlı geri çekilme yerine uzun bekle.
+const AGY_SEMA_HATASI_BEKLEME_SN: u64 = 3600;
+/// Süreç zaman aşımına uğradığında ya da hata koduyla çıktığında beklenen süre. Yük altında
+/// (derleme, Antigravity açılışı) tek bir zaman aşımı veriyi saatlerce bayat bırakmasın diye kısa
+/// tutulur; ardışık hatada durum makinesi yine 30 dk'lık devre kesiciye geçer ve saatlik tavan
+/// (varsayılan 6) toplam çalıştırmayı sınırlar.
+const AGY_GECICI_HATA_BEKLEME_SN: u64 = 900;
 
 /// Bilinen Antigravity grubu (veri tablosu; yeni grup eşlemesi buraya satır olarak eklenir).
 struct BilinenGrup {
@@ -136,6 +140,16 @@ pub struct AgyKaliciDurum {
     /// Son başarılı okumada görülen havuz kimlikleri.
     #[serde(default)]
     pub son_kimlikler: Vec<String>,
+    /// Son başarısız okumanın türü ve anı (teşhis için; başarılı okuma siler).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub son_hata: Option<AgySonHata>,
+}
+
+/// Son başarısız `agy /usage` denemesi (`agy-durum.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgySonHata {
+    pub tur: String,
+    pub zaman: UtcZaman,
 }
 
 impl AgyKaliciDurum {
@@ -282,6 +296,9 @@ impl AntigravityBaglayicisi {
         if g.son_kimlikler.is_empty() {
             g.son_kimlikler = disk.son_kimlikler;
         }
+        if g.son_hata.is_none() {
+            g.son_hata = disk.son_hata;
+        }
     }
 
     /// İzin kapısını, model turu askısını ve saatlik tavanı kontrol ederek `agy -p /usage`
@@ -337,16 +354,18 @@ impl AntigravityBaglayicisi {
                     );
                 }
                 if !cikis_basarili {
+                    self.hatayi_kaydet(simdi, "cikis_hatasi");
                     return self.hata_sonuclari(
                         "cikis_hatasi",
                         "agy /usage hata koduyla çıktı",
                         true,
-                        Some(AGY_CIKIS_HATASI_BEKLEME_SN),
+                        Some(AGY_GECICI_HATA_BEKLEME_SN),
                     );
                 }
                 let havuzlar = agy_cikti_ayristir(&cikti, simdi);
                 let sema_hatasi = havuzlar.values().all(|h| h.durum == Durum::Hata);
                 if sema_hatasi {
+                    self.hatayi_kaydet(simdi, "sema_hatasi");
                     return havuzlar
                         .into_iter()
                         .map(|(havuz_id, havuz)| BaglayiciSonucu {
@@ -372,10 +391,34 @@ impl AntigravityBaglayicisi {
                     .collect()
             }
             Err(err_tur) => {
-                let bekleme = (err_tur == "zaman_asimi").then_some(AGY_SEMA_HATASI_BEKLEME_SN);
-                self.hata_sonuclari(err_tur, "agy /usage okunamadı", true, bekleme)
+                self.hatayi_kaydet(simdi, err_tur);
+                self.hata_sonuclari(
+                    err_tur,
+                    "agy /usage okunamadı",
+                    true,
+                    Some(AGY_GECICI_HATA_BEKLEME_SN),
+                )
             }
         }
+    }
+
+    /// Son başarısız denemeyi kalıcı durumda saklar (teşhis: neden okunamadı, ne zaman).
+    fn hatayi_kaydet(&self, simdi: UtcZaman, tur: &str) {
+        let Ok(mut g) = self.durum.lock() else {
+            return;
+        };
+        g.son_hata = Some(AgySonHata {
+            tur: tur.to_string(),
+            zaman: simdi,
+        });
+        let kopya = g.clone();
+        drop(g);
+        self.durumu_kaydet(&kopya);
+    }
+
+    /// Son başarısız denemenin türü ve anı (başarılı okumadan sonra `None`).
+    pub fn son_hata(&self) -> Option<AgySonHata> {
+        self.durum.lock().ok().and_then(|d| d.son_hata.clone())
     }
 
     /// Etkin askıyı döndürür; ikili değiştiyse ya da süre dolduysa askıyı kaldırır.
@@ -426,6 +469,7 @@ impl AntigravityBaglayicisi {
         };
         g.son_basarili = Some(simdi);
         g.son_kimlikler = kimlikler;
+        g.son_hata = None;
         let kopya = g.clone();
         drop(g);
         self.durumu_kaydet(&kopya);
@@ -1755,6 +1799,48 @@ mod tests {
         sahte_agy(&dizin, &json, "yeni-surum-uzun-yorum");
         let _ = b.istekle_veya_zamanli_oku(t.ekle_sn(300), false).await;
         assert_eq!(calisma_sayisi(&dizin), 2);
+
+        let _ = std::fs::remove_dir_all(&dizin);
+    }
+
+    #[tokio::test]
+    async fn gecici_hata_kisa_beklenir_ve_son_hata_kalici_saklanir() {
+        let dizin = std::env::temp_dir().join(format!("kadran-agy-hata-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dizin);
+        std::fs::create_dir_all(&dizin).unwrap();
+        // Hata koduyla çıkan, model turu olmayan sahte agy.
+        let ikili = sahte_agy(&dizin, "{\"status\":\"ERROR\"}", "b");
+        let ayar = AgyAyari {
+            okuma: AgyOkumaIzni::Otomatik,
+            ikili_yol: Some(ikili.to_string_lossy().into_owned()),
+            saatlik_tavan: 12,
+            ..Default::default()
+        };
+        let durum_yolu = dizin.join("agy-durum.json");
+        let b = AntigravityBaglayicisi::kalici(ayar.clone(), durum_yolu.clone());
+        let t = UtcZaman::simdi();
+
+        let sonuclar = b.istekle_veya_zamanli_oku(t, false).await;
+        assert_eq!(calisma_sayisi(&dizin), 1);
+        assert!(!sonuclar.is_empty());
+        assert!(sonuclar.iter().all(|s| s.gecici_hata));
+        // 6 saatlik kilit yok: en geç 1 saat sonra yeniden denenir.
+        assert!(
+            sonuclar
+                .iter()
+                .all(|s| s.retry_after_sn.is_some_and(|sn| sn <= 3600)),
+            "geçici hata kısa beklemeli: {:?}",
+            sonuclar
+                .iter()
+                .map(|s| s.retry_after_sn)
+                .collect::<Vec<_>>()
+        );
+        let hata = b.son_hata().expect("son hata kaydedilmeli");
+        assert_eq!(hata.tur, "cikis_hatasi");
+
+        // Başka süreç (CLI) aynı dosyadan son hatayı görür.
+        let diger = AntigravityBaglayicisi::kalici(ayar, durum_yolu);
+        assert_eq!(diger.son_hata().map(|h| h.tur), Some("cikis_hatasi".into()));
 
         let _ = std::fs::remove_dir_all(&dizin);
     }

@@ -10,6 +10,8 @@ use crate::claude_kopru::suresi_dolan_pencereleri_hesapla;
 const GERI_CEKILME_ADIMLARI_SN: [u64; 4] = [15, 45, 120, 300];
 const DEVRE_KESICI_SN: u64 = 1800; // 30 dk
 const DEVRE_ESIGI: u32 = 5;
+/// Devre kesici açıkken elle yenilemenin serbest kaldığı süre (sn).
+const DEVRE_ELLE_OKUMA_SN: i64 = 300;
 /// `baglanmadi` (kurulu değil / anahtar yok) havuzlar bu aralıkla yeniden denenir; böylece
 /// sonradan kurulan Codex veya eklenen anahtar servis yeniden başlatılmadan algılanır.
 pub const BAGLANMADI_YENIDEN_DENEME_SN: i64 = 600;
@@ -56,6 +58,8 @@ pub enum TakipEvresi {
     },
     GeriCekilme {
         ardisik_hata: u32,
+        /// Son (başarısız) denemenin anı; elle yenileme asgari aralığı için.
+        son_deneme: UtcZaman,
         sonraki_deneme: UtcZaman,
     },
     DevreAcik {
@@ -179,17 +183,21 @@ impl HavuzDurumMakinesi {
         }
     }
 
-    /// Elle yenileme / "Test et" isteğinde hemen okunabilir mi? Geri çekilme ve devre kesici
-    /// korunur; başarılı son okumadan 60 sn geçmeden yeniden okunmaz.
+    /// Elle yenileme / "Test et" isteğinde hemen okunabilir mi? Başarılı son okumadan ya da son
+    /// denemeden 60 sn geçmeden yeniden okunmaz. Uzun bir `Retry-After` beklemesi ya da devre
+    /// kesici kullanıcıyı saatlerce kilitlemesin diye geri çekilmede de 60 sn sonra, devre kesicide
+    /// 5 dk sonra elle okuma serbesttir (bağlayıcıların kendi saatlik tavanı yine geçerlidir).
     pub fn zorla_okunabilir_mi(&self, simdi: UtcZaman) -> bool {
         match self.evre {
             TakipEvresi::Baslangic
             | TakipEvresi::Baglanmadi { .. }
             | TakipEvresi::YariAcik { .. } => true,
             TakipEvresi::Aktif { son_okuma } => simdi.fark_sn(son_okuma) >= ZORLA_OKUMA_ASGARI_SN,
-            TakipEvresi::GeriCekilme { .. }
-            | TakipEvresi::DevreAcik { .. }
-            | TakipEvresi::KaliciKapali => false,
+            TakipEvresi::GeriCekilme { son_deneme, .. } => {
+                simdi.fark_sn(son_deneme) >= ZORLA_OKUMA_ASGARI_SN
+            }
+            TakipEvresi::DevreAcik { acilis, .. } => simdi.fark_sn(acilis) >= DEVRE_ELLE_OKUMA_SN,
+            TakipEvresi::KaliciKapali => false,
         }
     }
 
@@ -290,6 +298,7 @@ impl HavuzDurumMakinesi {
                 .max(geri_sn);
             self.evre = TakipEvresi::GeriCekilme {
                 ardisik_hata: yeni_hata_sayisi,
+                son_deneme: simdi,
                 sonraki_deneme: simdi.ekle_sn(bekleme as i64),
             };
         }
@@ -1035,6 +1044,32 @@ mod tests {
         assert!(dm.okunmali_mi_aralikla(t0.ekle_sn(720), 720, false));
         dm.evre = TakipEvresi::KaliciKapali;
         assert_eq!(dm.sonraki_okuma_ani_aralikla(t0, 720), None);
+    }
+
+    #[test]
+    fn elle_yenileme_uzun_beklemeyi_ve_devre_kesiciyi_60_ve_300_sn_sonra_asar() {
+        let t0 = z("2026-12-06T10:00:00Z");
+        let mut dm = HavuzDurumMakinesi::yeni(HavuzZamanlamaKurali::default());
+        // 6 saatlik Retry-After: otomatik okuma beklerken elle yenileme 60 sn sonra serbest.
+        dm.sonuc_isle(t0, &hata_sonuc("agy_gemini", Some(6 * 3600)));
+        assert!(!dm.okunmali_mi(t0.ekle_sn(3600), false, false));
+        assert!(!dm.zorla_okunabilir_mi(t0.ekle_sn(59)));
+        assert!(dm.zorla_okunabilir_mi(t0.ekle_sn(60)));
+
+        // Devre kesici: elle yenileme 5 dk sonra serbest, otomatik okuma 30 dk sonra.
+        let mut dk = HavuzDurumMakinesi::yeni(HavuzZamanlamaKurali::default());
+        for _ in 0..5 {
+            dk.sonuc_isle(t0, &hata_sonuc("agy_gemini", None));
+        }
+        assert!(matches!(dk.evre, TakipEvresi::DevreAcik { .. }));
+        assert!(!dk.zorla_okunabilir_mi(t0.ekle_sn(299)));
+        assert!(dk.zorla_okunabilir_mi(t0.ekle_sn(300)));
+        assert!(!dk.okunmali_mi(t0.ekle_sn(300), false, false));
+
+        // Kalıcı kapalı havuz elle de okunmaz.
+        let mut kapali = HavuzDurumMakinesi::yeni(HavuzZamanlamaKurali::default());
+        kapali.evre = TakipEvresi::KaliciKapali;
+        assert!(!kapali.zorla_okunabilir_mi(t0.ekle_sn(86_400)));
     }
 
     #[test]

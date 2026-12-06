@@ -34,6 +34,7 @@ Tabloda yok mu? Şunu yapıştır: *"https://github.com/yigityildiz0/kadran/blob
 | 14 | Sayılar eski görünüyor ("son okuma 39 dk önce") | Bilgisayar uykudaydı, bir platform hata verdi ya da servis durmuş | "Kadran eski sayılar gösteriyor. kadran.exe durum --json çalıştır; her havuz için son okuma zamanını ve varsa hata türünü söyle, servisin çalışıp çalışmadığını da. Durmuşsa kadran.exe kur --baslat ile başlat." |
 | 15 | Port çakışması ya da günlükte "servis başlatılamıyor" | Başka bir program 43117 portunu kullanıyor | "Kadran servisi başlamıyor. 127.0.0.1:43117 üzerinde başka bir şey dinliyor mu bak (Get-NetTCPConnection -LocalPort 43117) ve hangi program olduğunu söyle. Kadran normalde boş bir portu kendisi seçip %LOCALAPPDATA%\Kadran\baglanti.json dosyasına yazar; bu dosya var mı göster." |
 | 16 | Bildirim gelmiyor | Bildirimler Kadran'da ya da Windows'ta kapalı, ya da sessiz saat | "Kadran bildirim göstermiyor. Windows Ayarlar > Sistem > Bildirimler'de Kadran'a izin verilip verilmediğini nereden kontrol edeceğimi söyle ve Kadran'ın Ayarlar > Bildirimler bölümünde sessiz saatler olduğunu hatırlat. Windows ayarlarımı değiştirme." |
+| 17 | Antigravity (Gemini) sayıları güncellenmiyor ya da önce Antigravity Claude-GPT görünüyor | 0.3.1 öncesi sürümler tek bir zaman aşımından sonra Antigravity okumasını 6 saat durduruyor, tükenmiş Claude-GPT grubunu da öne alıyordu | "Kadran'ın Antigravity Gemini sayıları eski. kadran.exe --version çalıştır. Sürüm 0.3.1'den düşükse https://github.com/yigityildiz0/kadran/blob/main/AGENT-INSTALL.md yönergelerini izleyerek güncelle. Sonra Kadran'ı aç, Yenile'ye bas ve Antigravity kartlarında ne yazdığını söyle. %LOCALAPPDATA%\Kadran içindeki agy-durum.json dosyasını göster. agy ayarlarına dokunma." |
 
 ## Her durum için kendin yapabileceklerin
 
@@ -134,6 +135,10 @@ Sonra `kadran durdur` ve `kadran kur --baslat` çalıştır.
 ### 16. Bildirim yok
 
 Bildirimler Başlat menüsündeki Kadran kısayoluna bağlıdır; kısayol silindiyse `kadran kur` yeniden oluşturur. **Windows Ayarlar > Sistem > Bildirimler > Kadran**'a, Odak yardımı ya da Rahatsız etme kipine ve Kadran'ın kendi **Ayarlar > Bildirimler** bölümüne bak (anahtar, eşikler, sessiz saatler: sessiz saatte tutulan uyarılar saatler bitince gelir).
+
+### 17. Antigravity (Gemini) sayıları güncellenmiyor
+
+0.3.1 öncesinde tek bir `agy` zaman aşımı (örneğin bilgisayar derleme yaparken) okumayı **6 saat** durduruyordu; tükenmiş Claude-GPT grubu da tepsi simgesini ve başlığı alabiliyordu. 0.3.1 15 dakika sonra yeniden dener, **Yenile** Kadran bekleme modundayken bile çalışır (son denemeden 60 saniye sonra) ve Antigravity'nin **Gemini** grubu her zaman öne çıkar; Claude-GPT onun arkasında gösterilir. Son okumanın neden başarısız olduğunu görmek için `%LOCALAPPDATA%\Kadrangy-durum.json` dosyasını aç: `son_hata.tur` değeri `zaman_asimi` (zaman aşımı), `cikis_hatasi` (agy hatayla çıktı) ya da `sema_hatasi` (çıktı biçimi değişti) olur.
 
 ## Hâlâ çözülmediyse
 
